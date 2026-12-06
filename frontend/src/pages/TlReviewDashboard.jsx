@@ -10,9 +10,10 @@ export default function TlReviewDashboard() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [section, setSection] = useState("monitoring"); // "monitoring" | "kap"
+  const [section, setSection] = useState("monitoring"); // "monitoring" | "kap" (baseline) | "kapEndline"
   const [visits, setVisits] = useState([]);
-  const [kapSurveys, setKapSurveys] = useState([]);
+  const [baselineKapSurveys, setBaselineKapSurveys] = useState([]);
+  const [endlineKapSurveys, setEndlineKapSurveys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("pending"); // "pending" | "reviewed" | "all"
 
@@ -34,12 +35,14 @@ export default function TlReviewDashboard() {
   async function fetchData() {
     try {
       setLoading(true);
-      const [vRes, kRes] = await Promise.all([
+      const [vRes, kRes, eRes] = await Promise.all([
         api.get("/monitoring-visits"),
-        api.get("/kap-surveys"),
+        api.get("/kap-surveys", { params: { round: "baseline" } }),
+        api.get("/kap-surveys", { params: { round: "endline" } }),
       ]);
       setVisits(vRes.data);
-      setKapSurveys(kRes.data);
+      setBaselineKapSurveys(kRes.data);
+      setEndlineKapSurveys(eRes.data);
     } catch (err) {
       showToast("error", "Failed to load review records");
     } finally {
@@ -108,6 +111,8 @@ export default function TlReviewDashboard() {
     return true;
   });
 
+  // Baseline and endline share the same table and review flow — only the record set differs.
+  const kapSurveys = section === "kapEndline" ? endlineKapSurveys : baselineKapSurveys;
   const pendingKap = kapSurveys.filter((k) => !getReviewForUser(k));
   const myReviewedKap = kapSurveys.filter((k) => !!getReviewForUser(k));
 
@@ -138,7 +143,14 @@ export default function TlReviewDashboard() {
           onClick={() => setSection("kap")}
           style={{ fontSize: "1.05rem", fontWeight: "bold" }}
         >
-          KAP Surveys ({kapSurveys.length})
+          KAP Baseline ({baselineKapSurveys.length})
+        </button>
+        <button
+          className={`tab ${section === "kapEndline" ? "active" : ""}`}
+          onClick={() => setSection("kapEndline")}
+          style={{ fontSize: "1.05rem", fontWeight: "bold" }}
+        >
+          KAP Endline ({endlineKapSurveys.length})
         </button>
       </div>
 
@@ -248,7 +260,7 @@ export default function TlReviewDashboard() {
         </div>
       ) : (
         <div className="card">
-          <h2>{activeTab === "pending" ? "Pending My Review" : activeTab === "reviewed" ? "My Reviewed Records" : "All KAP Surveys"}</h2>
+          <h2>{activeTab === "pending" ? "Pending My Review" : activeTab === "reviewed" ? "My Reviewed Records" : `All ${section === "kapEndline" ? "Endline" : "Baseline"} KAP Surveys`}</h2>
           {filteredKapSurveys.length === 0 ? (
             <p>No KAP survey records found in this view.</p>
           ) : (

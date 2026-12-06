@@ -47,7 +47,7 @@ export default function KapSurveyDetail({ survey: initialSurvey, onClose, onRevi
         <div className="modal-scroll card">
           <div className="modal-header">
             <div>
-              <h2>KAP Survey Details</h2>
+              <h2>KAP Survey Details — {survey.round === "endline" ? "Endline" : "Baseline"}</h2>
               <p className="modal-subtitle">
                 Survey Type: <strong>{survey.respondentCategory}</strong> | Sex: <strong>{survey.respondentSex}</strong> | District: <strong>{survey.district?.name}</strong>
               </p>

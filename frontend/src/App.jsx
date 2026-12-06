@@ -83,7 +83,15 @@ export default function App() {
               path="/my-kap-surveys"
               element={
                 <ProtectedRoute roles={["member", "district_viewer"]}>
-                  <MyKapSurveys />
+                  <MyKapSurveys key="baseline" round="baseline" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-kap-endline-surveys"
+              element={
+                <ProtectedRoute roles={["member", "district_viewer"]}>
+                  <MyKapSurveys key="endline" round="endline" />
                 </ProtectedRoute>
               }
             />

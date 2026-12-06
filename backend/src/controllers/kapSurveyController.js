@@ -5,6 +5,7 @@ import KapPlan from "../models/KapPlan.js";
 import { logAction } from "../middleware/audit.js";
 import { isWeekExpired } from "../utils/weekExpiry.js";
 import { buildDetailedResponses, findQuestionById, KAP_THEMES } from "../utils/kapQuestionnaireMap.js";
+import { normalizeRound, roundFilter } from "../utils/kapRound.js";
 
 function calculateKapScore(responses) {
   if (!responses || typeof responses !== "object") return 100;
@@ -64,6 +65,9 @@ export async function createKapSurvey(req, res) {
     const responsesDetailed = buildDetailedResponses(responses, respondentCategory);
 
     const survey = await KapSurvey.create({
+      // The round comes from the plan, never the client — an endline plan can only ever
+      // produce endline surveys.
+      round: normalizeRound(planDoc.round),
       district,
       facility,
       respondentCategory,
@@ -79,7 +83,7 @@ export async function createKapSurvey(req, res) {
       status: "submitted",
     });
 
-    await logAction(req.user._id, "create", "KapSurvey", survey._id, { district, respondentCategory, respondentSex });
+    await logAction(req.user._id, "create", "KapSurvey", survey._id, { round: survey.round, district, respondentCategory, respondentSex });
 
     const populated = await KapSurvey.findById(survey._id)
       .populate("district", "name")
@@ -96,7 +100,7 @@ export async function createKapSurvey(req, res) {
 
 export async function getKapSurveys(req, res) {
   try {
-    const filter = {};
+    const filter = roundFilter(req.query.round);
     if (req.query.status === "reviewed") {
       filter.$or = [{ status: "reviewed" }, { "reviews.0": { $exists: true } }];
     } else if (req.query.status) {
@@ -205,7 +209,7 @@ export async function reviewKapSurvey(req, res) {
 
 export async function getKapAnalytics(req, res) {
   try {
-    const filter = {};
+    const filter = roundFilter(req.query.round);
     if (req.query.district) filter.district = req.query.district;
     if (req.query.category) filter.respondentCategory = req.query.category;
 
@@ -339,6 +343,7 @@ export async function getKapAnalytics(req, res) {
 
     // District-wise facility coverage and survey type gender breakdown aggregation
     const districtPipeline = [
+      { $match: roundFilter(req.query.round) },
       ...(req.query.district ? [{ $match: { district: new mongoose.Types.ObjectId(req.query.district) } }] : []),
       {
         $lookup: {
@@ -468,7 +473,8 @@ export async function getKapAnalytics(req, res) {
 
 export async function exportKapSurveysExcel(req, res) {
   try {
-    const filter = {};
+    const round = normalizeRound(req.query.round);
+    const filter = roundFilter(round);
     if (req.query.district) filter.district = req.query.district;
     if (req.query.category) filter.respondentCategory = req.query.category;
 
@@ -663,7 +669,10 @@ export async function exportKapSurveysExcel(req, res) {
     }
 
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", "attachment; filename=kap-survey-tracker.xlsx");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename=${round === "endline" ? "kap-endline-survey-tracker.xlsx" : "kap-survey-tracker.xlsx"}`,
+    );
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {

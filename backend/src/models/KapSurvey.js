@@ -27,6 +27,9 @@ const detailedResponseSchema = new mongoose.Schema(
 
 const kapSurveySchema = new mongoose.Schema(
   {
+    // Copied from the plan at submission time. Surveys from before endline existed have no
+    // value and count as baseline (see utils/kapRound.js).
+    round: { type: String, enum: ["baseline", "endline"], default: "baseline" },
     district: { type: mongoose.Schema.Types.ObjectId, ref: "District", required: true },
     facility: { type: mongoose.Schema.Types.ObjectId, ref: "Facility", required: true },
     respondentCategory: { type: String, enum: ["School", "Community", "Health Staff", "Patients"], required: true },

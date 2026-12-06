@@ -12,10 +12,12 @@ const TABS = [
   "Districts",
   "District Coordinators",
   "Mobilizer Plans",
+  "DRR Plans",
   "Coordinator Plans",
   "Monitoring Visit Plans",
   "GRM Plans",
-  "KAP Survey Plans",
+  "KAP Baseline Plans",
+  "KAP Endline Plans",
   "Executive Officials",
   "Overview",
   "Audit Log",
@@ -39,10 +41,12 @@ export default function AdminPanel() {
       {tab === "Districts" && <DistrictsTab />}
       {tab === "District Coordinators" && <DistrictCoordinatorsTab />}
       {tab === "Mobilizer Plans" && <MobilizerPlansTab />}
+      {tab === "DRR Plans" && <DrrPlansTab />}
       {tab === "Coordinator Plans" && <CoordinatorPlansTab />}
       {tab === "Monitoring Visit Plans" && <MonitoringVisitPlansTab />}
       {tab === "GRM Plans" && <GrmPlansTab />}
-      {tab === "KAP Survey Plans" && <KapPlansTab />}
+      {tab === "KAP Baseline Plans" && <KapPlansTab key="baseline" round="baseline" />}
+      {tab === "KAP Endline Plans" && <KapPlansTab key="endline" round="endline" />}
       {tab === "Executive Officials" && <ExecutiveOfficialsTab />}
       {tab === "Overview" && <OverviewTab />}
       {tab === "Audit Log" && <AuditLogTab />}
@@ -1131,6 +1135,230 @@ function MobilizerPlansTab() {
   );
 }
 
+// DRR (Flood DRR community awareness / Earthquake shakeout drill for schools) plans — same week
+// builder as Mobilizer Plans, but assigned to individual social mobilizers instead of teams.
+function DrrPlansTab() {
+  const { showToast } = useToast();
+  const now = new Date();
+  const [plans, setPlans] = useState([]);
+  const [mobilizers, setMobilizers] = useState([]);
+  const [form, setForm] = useState({
+    month: now.getMonth() + 1,
+    year: now.getFullYear(),
+    weeks: [emptyWeek()],
+    memberIds: [],
+  });
+  const [creating, setCreating] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
+
+  function load() {
+    api.get("/drr-plans").then((res) => setPlans(res.data));
+    api.get("/members").then((res) =>
+      setMobilizers(
+        res.data
+          .filter((m) => m.role === "member" && m.active !== false)
+          .sort((a, b) => (a.team?.name || "~").localeCompare(b.team?.name || "~") || a.name.localeCompare(b.name)),
+      ),
+    );
+  }
+  useEffect(load, []);
+
+  function updateWeek(i, field, value) {
+    setForm((f) => ({ ...f, weeks: f.weeks.map((w, idx) => (idx === i ? { ...w, [field]: value } : w)) }));
+  }
+
+  function addWeek() {
+    setForm((f) => ({ ...f, weeks: [...f.weeks, emptyWeek()] }));
+  }
+
+  function removeWeek(i) {
+    setForm((f) => ({ ...f, weeks: f.weeks.filter((_, idx) => idx !== i) }));
+  }
+
+  async function createPlan(e) {
+    e.preventDefault();
+    setCreating(true);
+    try {
+      await api.post("/drr-plans", {
+        month: Number(form.month),
+        year: Number(form.year),
+        weeks: form.weeks,
+        members: form.memberIds,
+      });
+      setForm({ month: now.getMonth() + 1, year: now.getFullYear(), weeks: [emptyWeek()], memberIds: [] });
+      showToast("success", "DRR plan created", "Assigned social mobilizers can now submit DRR activities for these weeks.");
+      load();
+    } catch (err) {
+      showToast("error", err.response?.data?.error || "Failed to create plan");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function removePlan(id, label) {
+    if (!confirm(`Delete the ${label} DRR plan? This cannot be undone.`)) return;
+    setRemovingId(id);
+    try {
+      await api.delete(`/drr-plans/${id}`);
+      showToast("success", "Plan removed");
+      load();
+    } catch (err) {
+      showToast("error", err.response?.data?.error || "Failed to delete plan");
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  return (
+    <div>
+      <form className="card" onSubmit={createPlan}>
+        <p>
+          Assigns <strong>Flood DRR community awareness</strong> and <strong>Earthquake shakeout drill for schools</strong> to
+          individual social mobilizers. Only the selected mobilizers will see these activity types.
+        </p>
+        <div className="date-time-row">
+          <label>
+            Month
+            <select value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value })}>
+              {MONTH_NAMES.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Year
+            <input type="number" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} required />
+          </label>
+        </div>
+
+        <fieldset>
+          <legend>Weeks</legend>
+          {form.weeks.map((w, i) => (
+            <div className="date-time-row" key={i}>
+              <label>
+                Week
+                <select value={w.weekNumber} onChange={(e) => updateWeek(i, "weekNumber", e.target.value)} required>
+                  <option value="" disabled>
+                    Select week
+                  </option>
+                  {WEEK_NUMBERS.map((n) => (
+                    <option key={n} value={n}>
+                      Week {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Date
+                <input type="date" value={w.date} onChange={(e) => updateWeek(i, "date", e.target.value)} required />
+              </label>
+              <label>
+                Day
+                <select value={w.dayOfWeek} onChange={(e) => updateWeek(i, "dayOfWeek", e.target.value)} required>
+                  <option value="" disabled>
+                    Select day
+                  </option>
+                  {WEEKDAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {form.weeks.length > 1 && (
+                <button type="button" className="btn-delete-icon" onClick={() => removeWeek(i)} aria-label="Remove week">
+                  <MdCancel />
+                </button>
+              )}
+            </div>
+          ))}
+          <button type="button" onClick={addWeek}>
+            + Add week
+          </button>
+        </fieldset>
+
+        <label>
+          Assign to social mobilizers
+          <select
+            multiple
+            size={Math.min(10, Math.max(4, mobilizers.length))}
+            value={form.memberIds}
+            onChange={(e) => setForm({ ...form, memberIds: Array.from(e.target.selectedOptions, (o) => o.value) })}
+            required
+          >
+            {mobilizers.map((m) => (
+              <option key={m._id} value={m._id}>
+                {m.name} — {m.team?.name || "No team"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>{form.memberIds.length} selected (hold Ctrl / Cmd to select several)</p>
+
+        <button type="submit" disabled={creating} className={creating ? "btn-loading" : ""}>
+          <span className="btn-label">Create DRR plan</span>
+          {creating && <span className="btn-spinner" />}
+        </button>
+      </form>
+
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Month/Year</th>
+              <th>Assigned Social Mobilizers</th>
+              <th>Weeks</th>
+              <th>Created By</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {plans.map((p) => (
+              <tr key={p._id}>
+                <td>
+                  {MONTH_NAMES[p.month - 1]} {p.year}
+                </td>
+                <td>
+                  {p.members.map((m) => (
+                    <div key={m._id}>
+                      {m.name}
+                      {m.team?.name ? ` (${m.team.name})` : ""}
+                    </div>
+                  ))}
+                </td>
+                <td>
+                  {p.weeks.map((w) => (
+                    <div key={w._id}>
+                      Week {w.weekNumber}: {new Date(w.date).toLocaleDateString("en-GB")} ({w.dayOfWeek})
+                    </div>
+                  ))}
+                </td>
+                <td>{p.createdBy?.name}</td>
+                <td>
+                  <button
+                    type="button"
+                    disabled={removingId === p._id}
+                    className={`btn-delete-icon ${removingId === p._id ? "btn-loading" : ""}`}
+                    onClick={() => removePlan(p._id, `${MONTH_NAMES[p.month - 1]} ${p.year}`)}
+                    aria-label={`Remove ${MONTH_NAMES[p.month - 1]} ${p.year} DRR plan`}
+                  >
+                    <span className="btn-label">
+                      <MdCancel />
+                    </span>
+                    {removingId === p._id && <span className="btn-spinner" />}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function CoordinatorPlansTab() {
   const { showToast } = useToast();
   const now = new Date();
@@ -1537,7 +1765,10 @@ function GrmPlansTab() {
   );
 }
 
-function KapPlansTab() {
+// Same tab for both KAP rounds — baseline and endline plans are created and listed separately
+// (the round is stored on the plan), but use the same questionnaire.
+function KapPlansTab({ round = "baseline" }) {
+  const roundLabel = round === "endline" ? "Endline" : "Baseline";
   const { showToast } = useToast();
   const now = new Date();
   const [plans, setPlans] = useState([]);
@@ -1558,7 +1789,7 @@ function KapPlansTab() {
   const [removingId, setRemovingId] = useState(null);
 
   function load() {
-    api.get("/kap-plans").then((res) => setPlans(res.data));
+    api.get("/kap-plans", { params: { round } }).then((res) => setPlans(res.data));
     api.get("/districts").then((res) => setDistricts(res.data));
     api.get("/members").then((res) => setMobilizers(res.data.filter((m) => m.role === "member")));
     api.get("/district-coordinators").then((res) => setCoordinators(res.data));
@@ -1620,6 +1851,7 @@ function KapPlansTab() {
 
         try {
           await api.post("/kap-plans", {
+            round,
             month: Number(form.month),
             year: Number(form.year),
             weeks: form.weeks,
@@ -1645,7 +1877,7 @@ function KapPlansTab() {
           targetMobilizerIds: [],
           coordinatorIds: [],
         });
-        showToast("success", `${successCount} KAP Plan(s) created`, "Assigned mobilizer(s) or coordinator(s) can now submit KAP surveys against these dates.");
+        showToast("success", `${successCount} ${roundLabel} KAP Plan(s) created`, `Assigned mobilizer(s) or coordinator(s) can now submit ${roundLabel.toLowerCase()} KAP surveys against these dates.`);
         load();
       }
 
@@ -1658,7 +1890,7 @@ function KapPlansTab() {
   }
 
   async function removePlan(id, label) {
-    if (!confirm(`Delete the ${label} plan? This cannot be undone.`)) return;
+    if (!confirm(`Delete the ${label} ${roundLabel.toLowerCase()} KAP plan? This cannot be undone.`)) return;
     setRemovingId(id);
     try {
       await api.delete(`/kap-plans/${id}`);
@@ -1674,6 +1906,7 @@ function KapPlansTab() {
   return (
     <div>
       <form className="card" onSubmit={createPlan}>
+        <h3 style={{ marginTop: 0 }}>{roundLabel} KAP Survey Plans</h3>
         <div className="date-time-row">
           <label>
             Month
@@ -1845,7 +2078,7 @@ function KapPlansTab() {
         </fieldset>
 
         <button type="submit" disabled={creating} className={creating ? "btn-loading" : ""}>
-          <span className="btn-label">Create KAP Plan</span>
+          <span className="btn-label">Create {roundLabel} KAP Plan</span>
           {creating && <span className="btn-spinner" />}
         </button>
       </form>

@@ -5,6 +5,8 @@ import ActivityRecord from "../models/ActivityRecord.js";
 import Facility from "../models/Facility.js";
 import Team from "../models/Team.js";
 import SocialMobilizerPlan from "../models/SocialMobilizerPlan.js";
+import DrrPlan from "../models/DrrPlan.js";
+import { REGULAR_ACTIVITY_TYPES, DRR_ACTIVITY_TYPES } from "../config/activityTypes.js";
 import AttendanceEntry from "../models/AttendanceEntry.js";
 import ImageMetadata from "../models/ImageMetadata.js";
 import { logAction } from "../middleware/audit.js";
@@ -81,6 +83,10 @@ export async function createActivity(req, res) {
   ) {
     return res.status(400).json({ error: "activityType, facility, plan/week, and all report fields are required" });
   }
+  const isDrr = DRR_ACTIVITY_TYPES.includes(activityType);
+  if (!isDrr && !REGULAR_ACTIVITY_TYPES.includes(activityType)) {
+    return res.status(400).json({ error: "Unknown activity type" });
+  }
   if ((Number(maleAttendees) || 0) + (Number(femaleAttendees) || 0) <= 0) {
     return res.status(400).json({ error: "At least one male or female participant is required" });
   }
@@ -101,10 +107,15 @@ export async function createActivity(req, res) {
   }
 
   // Defense in depth: verify the referenced plan/week is real and actually assigned to this
-  // member's team, rather than trusting whatever IDs the client happens to send.
-  const planDoc = await SocialMobilizerPlan.findById(plan);
+  // member (DRR: personally; regular: via their team), rather than trusting client IDs.
+  // DRR types can only use a DrrPlan and regular types only a SocialMobilizerPlan.
+  const planDoc = isDrr ? await DrrPlan.findById(plan) : await SocialMobilizerPlan.findById(plan);
   if (!planDoc) return res.status(400).json({ error: "Plan not found" });
-  if (!planDoc.teams.some((t) => String(t) === String(teamId))) {
+  if (isDrr) {
+    if (!planDoc.members.some((m) => String(m) === String(req.user._id))) {
+      return res.status(403).json({ error: "This DRR plan is not assigned to you" });
+    }
+  } else if (!planDoc.teams.some((t) => String(t) === String(teamId))) {
     return res.status(403).json({ error: "This plan is not assigned to your team" });
   }
   const weekEntry = planDoc.weeks.id(planWeek);
@@ -113,17 +124,38 @@ export async function createActivity(req, res) {
     return res.status(409).json({ error: "This week's date has passed — it must be submitted on its assigned date" });
   }
 
-  const attendees = Array.isArray(attendeeIds) ? attendeeIds : attendeeIds ? [attendeeIds] : [req.user._id];
+  // DRR is an individual assignment — the teammate is never recorded as attending.
+  const attendees = isDrr
+    ? [req.user._id]
+    : Array.isArray(attendeeIds)
+      ? attendeeIds
+      : attendeeIds
+        ? [attendeeIds]
+        : [req.user._id];
+
+  if (isDrr) {
+    const alreadySubmitted = await ActivityRecord.exists({
+      submittedBy: req.user._id,
+      planModel: "DrrPlan",
+      planWeek,
+      status: { $in: ["submitted", "verified", "flagged"] },
+    });
+    if (alreadySubmitted) {
+      return res.status(409).json({ error: "You've already submitted this DRR week" });
+    }
+  }
 
   // Mirrors the dropdown filtering in listSocialMobilizerPlans: occupancy is per-attendee, not
   // per-team — a teammate who wasn't checked as an attendee on an existing submission for this
   // week can still submit their own separate one for it, but nobody can double-log the same
   // week for themselves.
-  const sameWeekActivityIds = await ActivityRecord.find({
-    team: teamId,
-    planWeek,
-    status: { $in: ["submitted", "verified", "flagged"] },
-  }).distinct("_id");
+  const sameWeekActivityIds = isDrr
+    ? []
+    : await ActivityRecord.find({
+        team: teamId,
+        planWeek,
+        status: { $in: ["submitted", "verified", "flagged"] },
+      }).distinct("_id");
   if (sameWeekActivityIds.length) {
     const alreadyAttended = await AttendanceEntry.exists({
       activityRecord: { $in: sameWeekActivityIds },
@@ -150,6 +182,7 @@ export async function createActivity(req, res) {
     targetGroup,
     expectedOutput,
     visitStatus,
+    planModel: isDrr ? "DrrPlan" : "SocialMobilizerPlan",
     plan,
     planWeek,
     maleAttendees: Number(maleAttendees) || 0,

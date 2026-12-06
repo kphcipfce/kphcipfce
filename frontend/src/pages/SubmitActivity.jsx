@@ -8,11 +8,14 @@ import { CameraIcon } from "../components/icons";
 import SubmissionSuccess from "../components/SubmissionSuccess";
 import { compressImage } from "../utils/compressImage";
 
+// Must match backend/src/config/activityTypes.js.
 const ACTIVITY_TYPES = [
   "Community engagement session",
   "Behavioural change and communication campaign",
   "Wash and health hygiene in schools",
 ];
+// Only offered to a mobilizer who has a DRR plan assigned to them personally (Admin → DRR Plans).
+const DRR_ACTIVITY_TYPES = ["Flood DRR community awareness", "Earthquake shakeout drill for schools"];
 const BCC_TYPE = "Behavioural change and communication campaign";
 const VISIT_STATUSES = ["Pending", "In Progress", "Completed", "Deferred / Rescheduled"];
 const MONTH_NAMES = [
@@ -20,12 +23,25 @@ const MONTH_NAMES = [
   "July", "August", "September", "October", "November", "December",
 ];
 
+function toWeekOptions(plans) {
+  return (plans || []).flatMap((plan) =>
+    plan.weeks.map((w) => ({
+      key: `${plan._id}:${w._id}`,
+      planId: plan._id,
+      weekId: w._id,
+      date: w.date,
+      label: `${MONTH_NAMES[plan.month - 1]} ${plan.year} — Week ${w.weekNumber} (${new Date(w.date).toLocaleDateString("en-GB")}) — ${w.dayOfWeek}`,
+    })),
+  );
+}
+
 export default function SubmitActivity() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [teammate, setTeammate] = useState(null);
   const [facilities, setFacilities] = useState(null); // null = still loading
   const [plans, setPlans] = useState(null); // null = still loading, [] = loaded but none assigned
+  const [drrPlans, setDrrPlans] = useState(null);
   const [facility, setFacility] = useState("");
   const [catchmentArea, setCatchmentArea] = useState("");
   const [activityType, setActivityType] = useState(ACTIVITY_TYPES[0]);
@@ -48,8 +64,10 @@ export default function SubmitActivity() {
   const loadSeq = useRef(0);
   function loadPlans() {
     const seq = ++loadSeq.current;
-    api.get("/mobilizer-plans").then((res) => {
-      if (seq === loadSeq.current) setPlans(res.data);
+    Promise.all([api.get("/mobilizer-plans"), api.get("/drr-plans")]).then(([regular, drr]) => {
+      if (seq !== loadSeq.current) return;
+      setPlans(regular.data);
+      setDrrPlans(drr.data);
     });
   }
 
@@ -59,20 +77,28 @@ export default function SubmitActivity() {
     loadPlans();
   }, []);
 
-  const weekOptions = useMemo(
-    () =>
-      (plans || []).flatMap((plan) =>
-        plan.weeks.map((w) => ({
-          key: `${plan._id}:${w._id}`,
-          planId: plan._id,
-          weekId: w._id,
-          date: w.date,
-          label: `${MONTH_NAMES[plan.month - 1]} ${plan.year} — Week ${w.weekNumber} (${new Date(w.date).toLocaleDateString("en-GB")}) — ${w.dayOfWeek}`,
-        })),
-      ),
-    [plans],
-  );
+  const regularWeekOptions = useMemo(() => toWeekOptions(plans), [plans]);
+  const drrWeekOptions = useMemo(() => toWeekOptions(drrPlans), [drrPlans]);
+
+  // Each group of types is offered only while it has a week left to submit against.
+  const availableTypes = [
+    ...(regularWeekOptions.length ? ACTIVITY_TYPES : []),
+    ...(drrWeekOptions.length ? DRR_ACTIVITY_TYPES : []),
+  ];
+  const isDrr = DRR_ACTIVITY_TYPES.includes(activityType);
+  const weekOptions = isDrr ? drrWeekOptions : regularWeekOptions;
   const selectedWeek = weekOptions.find((w) => w.key === selectedWeekKey);
+
+  // If the current type's plans run out (or none were ever assigned), fall back to one that has weeks.
+  useEffect(() => {
+    if (availableTypes.length && !availableTypes.includes(activityType)) setActivityType(availableTypes[0]);
+  }, [availableTypes.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function changeActivityType(next) {
+    // Regular and DRR types draw from different plans — a picked week doesn't carry across.
+    if (DRR_ACTIVITY_TYPES.includes(next) !== isDrr) setSelectedWeekKey("");
+    setActivityType(next);
+  }
 
   // BCC is a group activity — both teammates always attend together, so the checklist locks
   // to everyone rather than letting one be excluded. Whatever was picked before switching to
@@ -144,7 +170,8 @@ export default function SubmitActivity() {
       form.append("expectedOutput", expectedOutput);
       form.append("visitStatus", visitStatus);
       form.append("description", description);
-      attendees.forEach((id) => form.append("attendeeIds", id));
+      // DRR is an individual assignment — only the submitter attends.
+      (isDrr ? [user.id] : attendees).forEach((id) => form.append("attendeeIds", id));
       if (position) {
         form.append("gpsLat", position.latitude);
         form.append("gpsLong", position.longitude);
@@ -189,7 +216,7 @@ export default function SubmitActivity() {
     );
   }
 
-  if (facilities === null || plans === null)
+  if (facilities === null || plans === null || drrPlans === null)
     return (
       <div className="page">
         <Spinner />
@@ -208,7 +235,7 @@ export default function SubmitActivity() {
     );
   }
 
-  if (weekOptions.length === 0) {
+  if (regularWeekOptions.length === 0 && drrWeekOptions.length === 0) {
     return (
       <div className="page">
         <div className="empty-state">
@@ -244,13 +271,14 @@ export default function SubmitActivity() {
 
         <label>
           Activity type
-          <select value={activityType} onChange={(e) => setActivityType(e.target.value)}>
-            {ACTIVITY_TYPES.map((t) => (
+          <select value={activityType} onChange={(e) => changeActivityType(e.target.value)}>
+            {availableTypes.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
         </label>
 
+        {!isDrr && (
         <fieldset>
           <legend>Attendees</legend>
           <label className="checkbox-row">
@@ -268,6 +296,7 @@ export default function SubmitActivity() {
             </label>
           )}
         </fieldset>
+        )}
 
         <label>
           Planned week

@@ -100,6 +100,7 @@ function MonitoringDashboard() {
   const [monitoringVisits, setMonitoringVisits] = useState([]);
   const [kapSurveys, setKapSurveys] = useState([]);
   const [kapAnalytics, setKapAnalytics] = useState(null);
+  const [kapRound, setKapRound] = useState("baseline"); // "baseline" | "endline" — same questionnaire, reported separately
   const [openId, setOpenId] = useState(null);
   const [openCoordinatorId, setOpenCoordinatorId] = useState(null);
   const [openGrmId, setOpenGrmId] = useState(null);
@@ -129,8 +130,7 @@ function MonitoringDashboard() {
     const requests = [
       api.get("/dashboard/monitoring").then((res) => setMonitoring(res.data)),
       api.get("/monitoring-visits").then((res) => setMonitoringVisits(res.data)),
-      api.get("/kap-surveys").then((res) => setKapSurveys(res.data)),
-      api.get("/kap-surveys/analytics").then((res) => setKapAnalytics(res.data)),
+      loadKap(kapRound),
     ];
     if (!hideGrmTable) requests.push(api.get("/grm-activities").then((res) => setGrmActivities(res.data)));
     if (!isGrmFocal) {
@@ -142,9 +142,24 @@ function MonitoringDashboard() {
     await Promise.all(requests);
   }
 
+  function loadKap(round) {
+    return Promise.all([
+      api.get("/kap-surveys", { params: { round } }).then((res) => setKapSurveys(res.data)),
+      api.get("/kap-surveys/analytics", { params: { round } }).then((res) => setKapAnalytics(res.data)),
+    ]);
+  }
+
   useEffect(() => {
     load();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function switchKapRound(round) {
+    if (round === kapRound) return;
+    setKapRound(round);
+    setKapAnalytics(null);
+    setKapSurveys([]);
+    loadKap(round);
+  }
 
   // A plain <a href> can't carry the Authorization header the API requires, so the file
   // is fetched with the authenticated client and handed to the browser as a blob instead.
@@ -181,7 +196,13 @@ function MonitoringDashboard() {
   const exportGrmTracker = () =>
     downloadTracker("/dashboard/export-grm.xlsx", "grm-tracker.xlsx", "GRM tracker", setExportingGrm, setExportDoneGrm);
   const exportKapTracker = () =>
-    downloadTracker("/kap-surveys/export", "kap-survey-tracker.xlsx", "KAP Survey Tracker", setExportingKap, setExportDoneKap);
+    downloadTracker(
+      `/kap-surveys/export?round=${kapRound}`,
+      kapRound === "endline" ? "kap-endline-survey-tracker.xlsx" : "kap-survey-tracker.xlsx",
+      kapRound === "endline" ? "KAP Endline Survey Tracker" : "KAP Survey Tracker",
+      setExportingKap,
+      setExportDoneKap,
+    );
 
   return (
     <div className="page">
@@ -627,6 +648,14 @@ function MonitoringDashboard() {
               <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "#64748b" }}>
                 Comprehensive theme-wise domain breakdown (% positive scores) and submitted questionnaire records
               </p>
+              <div className="tabs" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                <button type="button" className={`tab ${kapRound === "baseline" ? "active" : ""}`} onClick={() => switchKapRound("baseline")}>
+                  Baseline
+                </button>
+                <button type="button" className={`tab ${kapRound === "endline" ? "active" : ""}`} onClick={() => switchKapRound("endline")}>
+                  Endline
+                </button>
+              </div>
             </div>
 
             {canModerate && (
@@ -981,7 +1010,7 @@ function MonitoringDashboard() {
           {/* KAP Survey Records Table */}
           <div className="card" style={{ padding: "1.25rem", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "12px" }}>
             <div style={{ marginBottom: "0.75rem" }}>
-              <h3 style={{ margin: 0, fontSize: "1.05rem", color: "#1e293b", fontWeight: "600" }}>Submitted KAP Survey Records</h3>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", color: "#1e293b", fontWeight: "600" }}>Submitted {kapRound === "endline" ? "Endline" : "Baseline"} KAP Survey Records</h3>
               <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "#64748b" }}>Inspect questionnaire details and review status</p>
             </div>
 

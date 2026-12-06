@@ -59,6 +59,8 @@ const ACTIVITY_TYPES = [
   "Community engagement session",
   "Behavioural change and communication campaign",
   "Wash and health hygiene in schools",
+  "Flood DRR community awareness",
+  "Earthquake shakeout drill for schools",
   "Environmental awareness & HCWM",
   "SEA/SH",
   "GRM capacity building of PCMC & HMC",
@@ -153,6 +155,7 @@ export default function ExecutiveDashboard() {
   const [overview, setOverview] = useState(null);
   const [kapAnalytics, setKapAnalytics] = useState(null);
   const [kapSurveys, setKapSurveys] = useState([]);
+  const [kapRound, setKapRound] = useState("baseline"); // "baseline" | "endline" — same questionnaire, reported separately
   const [openKapSurvey, setOpenKapSurvey] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -195,7 +198,7 @@ export default function ExecutiveDashboard() {
     setLoading(true);
     setError("");
 
-    const kapParams = {};
+    const kapParams = { round: kapRound };
     if (filters.district) kapParams.district = filters.district;
 
     Promise.all([
@@ -213,19 +216,19 @@ export default function ExecutiveDashboard() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [JSON.stringify(query)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [JSON.stringify(query), kapRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function exportTracker(kind) {
     const endpoints = {
       field: ["/dashboard/export.xlsx", "field-tracker.xlsx"],
       coordinator: ["/dashboard/export-coordinator.xlsx", "dcmo-fmo-tracker.xlsx"],
       grm: ["/dashboard/export-grm.xlsx", "grm-tracker.xlsx"],
-      kap: ["/kap-surveys/export", "kap-survey-tracker.xlsx"],
+      kap: ["/kap-surveys/export", kapRound === "endline" ? "kap-endline-survey-tracker.xlsx" : "kap-survey-tracker.xlsx"],
     };
     const [url, filename] = endpoints[kind];
     setExporting(kind);
     try {
-      const res = await api.get(url, { params: query, responseType: "blob" });
+      const res = await api.get(url, { params: kind === "kap" ? { ...query, round: kapRound } : query, responseType: "blob" });
       const blobUrl = URL.createObjectURL(res.data);
       const link = document.createElement("a");
       link.href = blobUrl;
@@ -642,11 +645,27 @@ export default function ExecutiveDashboard() {
         {/* KAP Survey Records & Theme Analytics Panel — full width, not in the 3-col grid */}
         <div>
           <Panel
-            title="KAP Survey Records & Theme Analytics"
+            title={`KAP Survey Records & Theme Analytics — ${kapRound === "endline" ? "Endline" : "Baseline"}`}
             subtitle="Knowledge, Attitudes & Practices domain breakdown (% scores) and questionnaire records"
             icon={FiFileText}
             wide
             action={
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+              <div className="exec-seg" role="tablist" aria-label="KAP survey round" style={{ display: "inline-flex", gap: "0.25rem" }}>
+                {["baseline", "endline"].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="tab"
+                    aria-selected={kapRound === r}
+                    className={`exec-btn ${kapRound === r ? "exec-btn-primary" : ""}`}
+                    onClick={() => setKapRound(r)}
+                    style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem" }}
+                  >
+                    {r === "endline" ? "Endline" : "Baseline"}
+                  </button>
+                ))}
+              </div>
               <button
                 className="exec-btn exec-btn-primary"
                 disabled={exporting === "kap"}
@@ -654,8 +673,9 @@ export default function ExecutiveDashboard() {
                 style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem" }}
               >
                 <FiDownload size={14} />
-                {exporting === "kap" ? "Exporting…" : "Export KAP Tracker"}
+                {exporting === "kap" ? "Exporting…" : `Export ${kapRound === "endline" ? "Endline" : "Baseline"} KAP Tracker`}
               </button>
+              </div>
             }
           >
             {kapAnalytics && (

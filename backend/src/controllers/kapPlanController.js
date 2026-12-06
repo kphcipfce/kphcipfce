@@ -5,10 +5,12 @@ import District from "../models/District.js";
 import Team from "../models/Team.js";
 import { logAction } from "../middleware/audit.js";
 import { isWeekExpired } from "../utils/weekExpiry.js";
+import { normalizeRound, roundFilter } from "../utils/kapRound.js";
 
+// ?round=endline lists endline plans; anything else lists baseline plans.
 export async function listKapPlans(req, res) {
   if (req.user.role === "super_admin" || req.user.role === "tl_reviewer") {
-    const plans = await KapPlan.find({})
+    const plans = await KapPlan.find(roundFilter(req.query.round))
       .populate("district", "name")
       .populate("targetMobilizer", "name email gender")
       .populate("coordinator", "name email")
@@ -17,7 +19,7 @@ export async function listKapPlans(req, res) {
     return res.json(plans);
   }
 
-  const query = {};
+  const query = roundFilter(req.query.round);
   if (req.user.role === "member") {
     query.targetRole = "member";
     query.targetMobilizer = req.user._id;
@@ -52,6 +54,7 @@ export async function listKapPlans(req, res) {
 
 export async function createKapPlan(req, res) {
   const { month, year, weeks, district, targetRole, targetMobilizer, coordinator } = req.body;
+  const round = normalizeRound(req.body.round);
 
   if (!month || month < 1 || month > 12 || !year) {
     return res.status(400).json({ error: "Valid month (1-12) and year required" });
@@ -104,6 +107,7 @@ export async function createKapPlan(req, res) {
   }));
 
   const plan = await KapPlan.create({
+    round,
     month: Number(month),
     year: Number(year),
     weeks: normalizedWeeks,
@@ -114,7 +118,7 @@ export async function createKapPlan(req, res) {
     createdBy: req.user._id,
   });
 
-  await logAction(req.user._id, "create", "KapPlan", plan._id, { month, year, district: resolvedDistrict, targetRole: role });
+  await logAction(req.user._id, "create", "KapPlan", plan._id, { round, month, year, district: resolvedDistrict, targetRole: role });
 
   const populated = await KapPlan.findById(plan._id)
     .populate("district", "name")

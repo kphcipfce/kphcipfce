@@ -6,7 +6,12 @@ import Spinner from "../components/Spinner";
 import SubmissionSuccess from "../components/SubmissionSuccess";
 import { KAP_CATEGORIES, KAP_QUESTIONNAIRE, KAP_THEMES } from "../utils/kapQuestionnaire";
 
-export default function MyKapSurveys() {
+// Baseline and endline use the exact same questionnaire and form — only the assigned plans
+// (Admin → KAP Baseline Plans / KAP Endline Plans) and where submissions are reported differ.
+const ROUND_LABELS = { baseline: "Baseline", endline: "Endline" };
+
+export default function MyKapSurveys({ round = "baseline" }) {
+  const roundLabel = ROUND_LABELS[round] || ROUND_LABELS.baseline;
   const { user } = useAuth();
   const { showToast } = useToast();
 
@@ -24,7 +29,7 @@ export default function MyKapSurveys() {
 
   function loadData() {
     api.get("/facilities").then((res) => setFacilities(res.data));
-    api.get("/kap-plans").then((res) => {
+    api.get("/kap-plans", { params: { round } }).then((res) => {
       setPlans(res.data);
       // Auto-select first active plan week if available
       const allWeeks = [];
@@ -112,7 +117,7 @@ export default function MyKapSurveys() {
         responses,
       });
 
-      showToast("success", "KAP Survey submitted successfully");
+      showToast("success", `${roundLabel} KAP Survey submitted successfully`);
       setJustSubmitted(true);
       setResponses({});
       loadData();
@@ -127,7 +132,7 @@ export default function MyKapSurveys() {
     return (
       <div className="page">
         <SubmissionSuccess
-          message="KAP Survey Submitted!"
+          message={`${roundLabel} KAP Survey Submitted!`}
           buttonLabel="Return to submitting other survey"
           onReturn={() => setJustSubmitted(false)}
         />
@@ -145,14 +150,14 @@ export default function MyKapSurveys() {
 
   return (
     <div className="page">
-      <h1>Knowledge, Attitudes & Practices (KAP) Survey</h1>
+      <h1>Knowledge, Attitudes & Practices (KAP) Survey — {roundLabel}</h1>
       <p className="subtitle">
         Fill out theme-wise KAP questionnaires for assigned health facilities in your district.
       </p>
 
       {availableWeekOptions.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "2rem" }}>
-          <h3>No Active KAP Survey Assignments</h3>
+          <h3>No Active {roundLabel} KAP Survey Assignments</h3>
           <p style={{ color: "#666" }}>
             You have no pending KAP survey assignments for today. Assigned plans disappear after submission or after their date passes.
           </p>
@@ -301,7 +306,7 @@ export default function MyKapSurveys() {
           })}
 
           <button type="submit" disabled={busy} className={busy ? "btn-loading" : ""} style={{ width: "100%", padding: "0.8rem", fontSize: "1.1rem" }}>
-            <span className="btn-label">Submit KAP Survey Questionnaire</span>
+            <span className="btn-label">Submit {roundLabel} KAP Survey Questionnaire</span>
             {busy && <span className="btn-spinner" />}
           </button>
         </form>

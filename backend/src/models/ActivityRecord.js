@@ -30,7 +30,16 @@ const activityRecordSchema = new mongoose.Schema(
     // Admin-assigned plan (like CoordinatorPlan/GrmPlan) replaces the old fixed 18-week
     // calendar — weekNumber/date/dayOfWeek are resolved by populating `plan` and matching
     // its weeks[]._id, not stored redundantly here.
-    plan: { type: mongoose.Schema.Types.ObjectId, ref: "SocialMobilizerPlan", required: true },
+    // DRR activities are submitted against an individually-assigned DrrPlan instead of the
+    // team's SocialMobilizerPlan. Older records have no planModel and are team-plan records.
+    planModel: { type: String, enum: ["SocialMobilizerPlan", "DrrPlan"], default: "SocialMobilizerPlan" },
+    plan: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: function () {
+        return this.planModel === "DrrPlan" ? "DrrPlan" : "SocialMobilizerPlan";
+      },
+      required: true,
+    },
     planWeek: { type: mongoose.Schema.Types.ObjectId, required: true },
     // Headcount of the activity's actual audience — distinct from AttendanceEntry, which tracks
     // whether the submitter's own teammates were present, not who showed up to the session.

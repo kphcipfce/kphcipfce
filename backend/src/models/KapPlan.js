@@ -8,6 +8,9 @@ const weekEntrySchema = new mongoose.Schema({
 
 const kapPlanSchema = new mongoose.Schema(
   {
+    // Baseline and endline use the same questionnaire but are assigned and reported separately.
+    // Plans created before endline existed have no value and count as baseline.
+    round: { type: String, enum: ["baseline", "endline"], default: "baseline" },
     month: { type: Number, required: true, min: 1, max: 12 },
     year: { type: Number, required: true },
     weeks: {
