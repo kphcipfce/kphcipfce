@@ -10,6 +10,27 @@ import { KAP_CATEGORIES, KAP_QUESTIONNAIRE, KAP_THEMES } from "../utils/kapQuest
 // (Admin → KAP Baseline Plans / KAP Endline Plans) and where submissions are reported differ.
 const ROUND_LABELS = { baseline: "Baseline", endline: "Endline" };
 
+// ─── ENDLINE SURVEY TYPE SETTINGS ─────────────────────────────────────────────
+// Write "enable" or "disable" in front of each survey type to control what the
+// ENDLINE form offers. The form opens on the first enabled type. Baseline always
+// offers all four and is not affected by this list.
+const ENDLINE_SURVEY_TYPES = {
+  School: "enable",
+  Community: "disable",
+  "Health Staff": "disable",
+  Patients: "disable",
+};
+// ──────────────────────────────────────────────────────────────────────────────
+
+function isSurveyTypeDisabled(round, category) {
+  return round === "endline" && ENDLINE_SURVEY_TYPES[category] === "disable";
+}
+
+function defaultSurveyType(round) {
+  if (round !== "endline") return KAP_CATEGORIES[1]; // Baseline default: Community
+  return KAP_CATEGORIES.find((cat) => !isSurveyTypeDisabled(round, cat)) || KAP_CATEGORIES[0];
+}
+
 export default function MyKapSurveys({ round = "baseline" }) {
   const roundLabel = ROUND_LABELS[round] || ROUND_LABELS.baseline;
   const { user } = useAuth();
@@ -20,7 +41,7 @@ export default function MyKapSurveys({ round = "baseline" }) {
   const [selectedPlanWeekKey, setSelectedPlanWeekKey] = useState("");
 
   const [facilityId, setFacilityId] = useState("");
-  const [respondentCategory, setRespondentCategory] = useState(KAP_CATEGORIES[1]); // Default Community
+  const [respondentCategory, setRespondentCategory] = useState(() => defaultSurveyType(round));
   const [respondentSex, setRespondentSex] = useState("Female");
   const [responses, setResponses] = useState({});
 
@@ -204,7 +225,7 @@ export default function MyKapSurveys({ round = "baseline" }) {
                 required
               >
                 {KAP_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
+                  <option key={cat} value={cat} disabled={isSurveyTypeDisabled(round, cat)}>
                     {cat}
                   </option>
                 ))}
