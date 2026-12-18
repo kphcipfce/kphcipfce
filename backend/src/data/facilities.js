@@ -104,10 +104,6 @@ export const FACILITIES_BY_DISTRICT = {
     ["Categry-D Hospital Manki Sharif", "D"],
     ["Categry-D Hospital Dak Ismail Khel", "D"],
     ["Type-D Hospital Nizampur", "D"],
-    ["Categry-C Hospital Topi", "C"],
-    ["THQ Lahor", "C"],
-    ["Categry-D Kalu khan", "D"],
-    ["Categry-D Yar Hussain", "D"],
   ],
   Swabi: [
     ["BHU Dagai", "BHU"],
@@ -154,6 +150,10 @@ export const FACILITIES_BY_DISTRICT = {
     ["RHC Kabganai", "RHC"],
     ["RHC Janda", "RHC"],
     ["RHC Beka", "RHC"],
+    ["Categry-C Hospital Topi", "C"],
+    ["THQ Lahor", "C"],
+    ["Categry-D Kalu khan", "D"],
+    ["Categry-D Yar Hussain", "D"],
   ],
   Haripur: [
     ["BHU Amgah", "BHU"],
